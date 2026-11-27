@@ -1,0 +1,42 @@
+# Network Observability Lab - topology
+#
+#   site-a  ──e1-1──e1-1──  wan  ──e1-2──e1-1──  site-b
+#
+# Two "sites" connected through a "WAN" router. The path site-a -> wan -> site-b
+# gives us a real dependency chain: if the wan node breaks, both sites are impacted.
+#
+# Deploy:   sudo containerlab deploy -t topology/netobs.clab.yml
+# Destroy:  sudo containerlab destroy -t topology/netobs.clab.yml --cleanup
+
+name: netobs
+
+topology:
+  defaults:
+    kind: nokia_srlinux
+
+  kinds:
+    nokia_srlinux:
+      # Pin a version so the lab is reproducible. Check available tags at
+      # https://github.com/nokia/srlinux-container-image/pkgs/container/srlinux
+      image: ghcr.io/nokia/srlinux:24.10.1
+
+  nodes:
+    site-a:
+      labels:
+        role: site
+        site: lisbon
+        criticality: high      # business context, used later for alert priority
+    wan:
+      labels:
+        role: wan
+        site: core
+        criticality: high
+    site-b:
+      labels:
+        role: site
+        site: erlangen
+        criticality: medium
+
+  links:
+    - endpoints: ["site-a:e1-1", "wan:e1-1"]
+    - endpoints: ["wan:e1-2", "site-b:e1-1"]

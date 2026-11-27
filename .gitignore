@@ -1,0 +1,12 @@
+# Containerlab runtime artifacts (certs, configs, inventory)
+clab-*/
+.clab/
+*.bak
+
+# Python
+__pycache__/
+.venv/
+.env
+
+# OS
+.DS_Store

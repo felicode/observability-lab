@@ -1,0 +1,39 @@
+# gNMIc configuration - Part 1 (terminal only)
+#
+# gNMI is a gRPC-based protocol: instead of a poller asking the device every
+# N minutes (SNMP), we open a long-lived subscription and the device PUSHES data.
+#
+# Usage (from the Linux host running the lab):
+#   gnmic --config telemetry/gnmic/gnmic.yaml subscribe
+#
+# Part 2 will add an "outputs" section to export these metrics to Prometheus.
+
+username: admin
+password: NokiaSrl1!          # SR Linux lab default - never do this in production
+skip-verify: true             # lab uses self-signed certs
+encoding: json_ietf
+log: true
+
+# Containerlab names containers clab-<lab>-<node>
+targets:
+  clab-netobs-site-a:57400: {}
+  clab-netobs-wan:57400: {}
+  clab-netobs-site-b:57400: {}
+
+subscriptions:
+  # SAMPLE mode: the device sends the value every N seconds, changed or not.
+  # Good for counters (bytes, packets, errors) that you want to graph as rates.
+  interface-counters:
+    paths:
+      - /interface[name=ethernet-1/*]/statistics
+    mode: stream
+    stream-mode: sample
+    sample-interval: 10s
+
+  # ON_CHANGE mode: the device only sends when the value changes.
+  # Good for state (up/down): instant detection, no wasted updates.
+  interface-state:
+    paths:
+      - /interface[name=ethernet-1/*]/oper-state
+    mode: stream
+    stream-mode: on-change
