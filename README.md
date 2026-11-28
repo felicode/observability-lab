@@ -30,7 +30,7 @@ Traditional network monitoring polls devices with SNMP every few minutes and ale
 - [x] **Part 1: Telemetry.** 3-node SR Linux lab in Containerlab, live interface telemetry with gNMIc
 - [x] **Part 2: SLO.** Prometheus + Grafana, synthetic probes as the SLI, burn-rate alerts, failure injection
 - [ ] **Part 3: Diagnostics.** Alertmanager webhook (Flask) that correlates the alert with device state, topology and logs
-- [ ] Extras: sFlow, SNMP vs gNMI comparison, OpenTelemetry Collector, BGP, alert suppression, postmortem
+- [ ] Extras: sFlow, SNMP vs gNMI comparison, OpenTelemetry Collector, BGP, alert suppression, alert on missing probe data, postmortem
 
 ## Quick start
 
@@ -98,6 +98,10 @@ Why a synthetic probe and not interface counters? Users don't experience "interf
 
 ## Part 2 result: a grey failure that device monitoring misses
 
+![Grafana dashboard during a degradation: SLO red, devices all UP](docs/dashboard.png)
+
+*During `make degrade`: the probe round trip is above the 50 ms threshold, the SLI is 0%, the budget is burning at 200× and both SLO alerts are firing. Meanwhile every interface in the bottom panel reports **UP**. (The gaps are times when the host was asleep. Missing data is not counted as bad, which is why an alert on missing probe data is on the roadmap.)*
+
 `make degrade` adds 80 ms of delay and 5% loss on the wan → site-b link. The link stays **up**.
 
 | Time | wan e1-2 (gNMI) | Probe RTT | SLI (5 min) | Burn rate (1 h) | Alert |
@@ -137,6 +141,8 @@ Takeaways:
 | A router stuck booting, without its config | Lab runtime files were on the macOS shared folder; under heavy boot I/O one router never got its `config.json` | Runtime directory moved to the Linux disk (`CLAB_LABDIR_BASE=/var/lib/clab`) |
 | Metric names 90 characters long | gNMI paths include the vendor model prefix | gNMIc processor strips it: `gnmic_interface_counters_in_octets` |
 | Prometheus can't store `"up"`/`"down"` | Prometheus stores numbers only | gNMIc processor maps up → 1, down → 0 |
+| Interface state vanished from the dashboard after 60 s | On-change telemetry only sends on change. The Prometheus output expires metrics not updated for 60 s | `heartbeat-interval: 30s`: the router re-sends the current value even when nothing changes |
+| Error budget at **−15,804%** | Budget was calculated as a ratio over a "30-day" window that held only 30 minutes of data | Budget measured in **time spent**: bad evaluations × 5 s, out of the 3.6 h allowed |
 
 ## Repository layout
 
