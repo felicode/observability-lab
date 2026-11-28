@@ -57,11 +57,12 @@ flap:          ## Shut wan e1-1 for 10s, then restore
 degrade:       ## Add 80 ms delay + 5% loss on the wan -> site-b link (SLO violation, link stays up)
 	@# "|| true": netem is applied, but Containerlab 0.83 fails to *display* the
 	@# resulting qdisc stats ("unsupported kind: netem") and exits non-zero.
-	-sudo containerlab tools netem set -n clab-netobs-wan -i e1-2 --delay 80ms --loss 5 || true
+	@sudo containerlab tools netem set -n clab-netobs-wan -i e1-2 --delay 80ms --loss 5 >/dev/null 2>&1 || true
+	@echo "Degradation applied on wan e1-2: +80 ms delay, 5% loss. Watch the probe RTT in Grafana."
 
 outage:        ## Take the wan -> site-b link down (hard failure)
 	sudo docker exec clab-netobs-wan sr_cli -ec "set / interface ethernet-1/2 admin-state disable"
 
 restore:       ## Undo degrade and outage
-	-sudo containerlab tools netem reset -n clab-netobs-wan -i e1-2 || true
+	@sudo containerlab tools netem reset -n clab-netobs-wan -i e1-2 >/dev/null 2>&1 || true
 	sudo docker exec clab-netobs-wan sr_cli -ec "set / interface ethernet-1/2 admin-state enable"
