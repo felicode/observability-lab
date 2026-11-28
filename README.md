@@ -3,13 +3,18 @@
 A hands-on lab that makes the health of a small WAN visible from the **user experience** down to the **device and interface**, using streaming telemetry and SRE practices.
 
 ```
-            ┌──────────────────── telemetry (gNMI) ─────────────────────┐
-            ▼                                                           │
-  ┌────────────────┐     ┌────────────┐     ┌─────────┐       ┌─────────┴─────────────────┐
-  │ gNMIc collector│ ──▶ │ Prometheus │ ──▶ │ Grafana │       │  site-a ── wan ── site-b  │
-  └────────────────┘     └─────┬──────┘     └─────────┘       │  (Nokia SR Linux routers) │
-                               ▼                              └───────────────────────────┘
-                         Alertmanager ──▶ diagnostics webhook (Python)
+                    synthetic probe (SLI): ping every 5 s, must answer in < 50 ms
+            ┌───────────────────────────────────────────────────────────────────┐
+            │                                                                   ▼
+       client-a ──── site-a ──────── wan ──────── site-b ──── server-b
+       Lisbon LAN    (Nokia SR Linux routers, static routing)    Erlangen LAN
+                         │            │             │
+                         └──── gNMI streaming telemetry (push) ────┐
+                                                                   ▼
+   blackbox exporter ──▶ Prometheus ◀── gNMIc collector
+                            │   SLO recording rules + burn-rate alerts
+                            ▼
+                         Grafana  (SLO scorecard, golden signals, device state)
 ```
 
 ## Why
@@ -23,22 +28,39 @@ Traditional network monitoring polls devices with SNMP every few minutes and ale
 ## Roadmap
 
 - [x] **Part 1: Telemetry.** 3-node SR Linux lab in Containerlab, live interface telemetry with gNMIc
-- [ ] **Part 2: SLO.** Prometheus + Grafana, synthetic probes as the SLI, burn-rate alert, failure injection
+- [x] **Part 2: SLO.** Prometheus + Grafana, synthetic probes as the SLI, burn-rate alerts, failure injection
 - [ ] **Part 3: Diagnostics.** Alertmanager webhook (Flask) that correlates the alert with device state, topology and logs
 - [ ] Extras: sFlow, SNMP vs gNMI comparison, OpenTelemetry Collector, BGP, alert suppression, postmortem
 
 ## Quick start
 
-Requirements: a Linux host with Docker, [Containerlab](https://containerlab.dev) and [gNMIc](https://gnmic.openconfig.net).
+Requirements: a Linux host with Docker, [Containerlab](https://containerlab.dev) and [gNMIc](https://gnmic.openconfig.net), and about **5 GB of RAM** (each SR Linux router uses ~1.2 GB).
 Tested with Containerlab 0.83, gNMIc 0.50 and SR Linux 24.10.1 on Ubuntu 26.04.
 
 ```bash
-make deploy        # start the 3 routers
-make inspect       # list nodes and management IPs
-make capabilities  # see which YANG models the routers support
-make subscribe     # stream live interface telemetry
-make flap          # failure injection: shut the wan link for 10 s
+make deploy        # start the lab (~3-5 min), waits for the network, then starts SLO measurement
 make destroy       # tear everything down
+```
+
+| URL | What |
+|---|---|
+| http://localhost:3000/d/netobs-slo | Grafana dashboard (no login) |
+| http://localhost:9090/alerts | Prometheus alerts |
+
+**Failure injection**
+
+| Command | What it does | Device telemetry says | SLO says |
+|---|---|---|---|
+| `make degrade` | +80 ms delay, 5% loss on wan → site-b | all **UP** | **violated** |
+| `make outage` | wan → site-b link down | **DOWN** on both ends | **violated** |
+| `make flap` | wan → site-a link down for 10 s | DOWN, then UP | short dip |
+| `make restore` | undo degrade/outage | | |
+
+**Telemetry in the terminal (Part 1)**
+
+```bash
+make capabilities  # which YANG models the routers support
+make subscribe     # stream live interface telemetry
 ```
 
 <details>
@@ -47,12 +69,49 @@ make destroy       # tear everything down
 Containerlab needs Linux. With [OrbStack](https://orbstack.dev), create an Ubuntu machine and install the tools inside it:
 
 ```bash
+orb config set memory_mib 5120   # the default 4 GB is not enough for 3 routers + monitoring
 orb create ubuntu netobs
 orb -m netobs bash -c 'curl -sL https://containerlab.dev/setup | sudo -E bash -s "all"'
 orb -m netobs bash -c 'bash -c "$(curl -sL https://get-gnmic.openconfig.net)"'
-orb -m netobs make deploy     # your Mac files are mounted at the same path
+orb -m netobs make deploy        # your Mac files are mounted at the same path
 ```
+
+OrbStack forwards the ports, so Grafana and Prometheus open on `localhost` on the Mac.
 </details>
+
+## The SLO
+
+> **99.5% of probes from Lisbon to Erlangen succeed with a round trip under 50 ms, over 30 days.**
+
+| Concept | In this lab |
+|---|---|
+| **SLI** | `sli:probe_good`: 1 if the ping from client-a to server-b got a reply **and** took < 50 ms, else 0 |
+| **SLO** | 99.5% good over 30 days |
+| **Error budget** | 0.5% of 30 days ≈ **3.6 hours** of bad probes per month |
+| **Burn rate** | error ratio ÷ 0.005. 1× = budget lasts exactly 30 days |
+| **Fast-burn alert** (page) | burn > 14.4× over 1 h **and** 5 min, which spends 2% of the monthly budget in an hour |
+| **Slow-burn alert** (ticket) | burn > 6× over 6 h **and** 30 min |
+
+The alerts use the **multi-window, multi-burn-rate** pattern from the [Google SRE Workbook](https://sre.google/workbook/alerting-on-slos/). The long window shows the problem is significant, and the short window shows it is still happening, so the alert clears soon after a fix. Rules: [`monitoring/prometheus/rules/slo.yml`](monitoring/prometheus/rules/slo.yml).
+
+Why a synthetic probe and not interface counters? Users don't experience "interface up". They experience "can I reach the application, and is it fast". The probe measures that, end to end, through every device on the path.
+
+## Part 2 result: a grey failure that device monitoring misses
+
+`make degrade` adds 80 ms of delay and 5% loss on the wan → site-b link. The link stays **up**.
+
+| Time | wan e1-2 (gNMI) | Probe RTT | SLI (5 min) | Burn rate (1 h) | Alert |
+|---|---|---|---|---|---|
+| 15:02:18 | UP | 2 ms | 100% | 0× | none |
+| 15:02:50 | **UP** | **82 ms** | 79% | 42× | FastBurn *pending* |
+| 15:03:21 | **UP** | 82 ms | 61% | 77× | FastBurn *pending* |
+| 15:03:52 | **UP** | 83 ms | 51% | 97× | **FastBurn firing** |
+
+The device reported **UP, no errors** the whole time, so interface monitoring would show green. The SLO paged in about 90 seconds.
+
+*Caveat:* the alert fired this quickly because the 1 h window held only a few minutes of history after the lab started. With a full hour of good history, a total failure needs about 4–5 minutes to reach 14.4×. That delay is intended: it keeps short blips from paging anyone.
+
+With `make outage` (link down), device and user signals agree: gNMI reports **DOWN on both ends** of the link (wan e1-2 and site-b e1-1) and the probe fails.
 
 ## Part 1 result: detecting a link failure with streaming telemetry
 
@@ -69,9 +128,24 @@ Takeaways:
 - **One fault, many signals.** A failure on the far end shows up on the near end too. Correlation (Part 3) has to group these into one incident.
 - **Collect only what matters.** A wildcard path returned 58 ports per router, almost all unused. The subscription is limited to the cabled ports.
 
+## Lessons learned
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Error budget at **−107** right after deploy | Probes ran while routers were still booting, and those failures counted against the SLO | `make deploy` waits for the network, then resets SLO data. In production this would be a **maintenance-window exclusion** |
+| gNMIc: `no such host` | SR Linux runs inside a helper "netns" container, which registers the **short** name (`site-a`) in Docker DNS, not `clab-netobs-site-a` | The collector uses short names |
+| A router stuck booting, without its config | Lab runtime files were on the macOS shared folder; under heavy boot I/O one router never got its `config.json` | Runtime directory moved to the Linux disk (`CLAB_LABDIR_BASE=/var/lib/clab`) |
+| Metric names 90 characters long | gNMI paths include the vendor model prefix | gNMIc processor strips it: `gnmic_interface_counters_in_octets` |
+| Prometheus can't store `"up"`/`"down"` | Prometheus stores numbers only | gNMIc processor maps up → 1, down → 0 |
+
 ## Repository layout
 
 | Path | What it is |
 |---|---|
-| `topology/` | Containerlab topology (the network) |
-| `telemetry/gnmic/` | gNMI subscriptions (what data we collect and how) |
+| `topology/netobs.clab.yml` | Containerlab topology: routers, hosts and monitoring stack |
+| `topology/configs/*.cli` | Router configs: interfaces, IPs, static routes |
+| `telemetry/gnmic/gnmic.yaml` | gNMI subscriptions for the terminal (Part 1) |
+| `telemetry/gnmic/collector.yaml` | Same subscriptions exported to Prometheus, with business-context tags |
+| `monitoring/blackbox/` | Synthetic probe config |
+| `monitoring/prometheus/` | Scrape config, SLO recording rules and burn-rate alerts |
+| `monitoring/grafana/` | Provisioned datasource and dashboard |

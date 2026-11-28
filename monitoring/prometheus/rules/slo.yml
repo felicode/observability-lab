@@ -1,0 +1,76 @@
+# SLO: Lisbon -> Erlangen connectivity
+#
+#   99.5% of probes succeed with a round trip under 50 ms, over 30 days.
+#
+#   Error budget = 0.5% of 30 days = 3.6 hours of "bad" probes per month.
+#   Burn rate    = how fast we spend it. 1x = budget lasts exactly 30 days;
+#                  14.4x = 2% of the monthly budget gone in 1 hour.
+#
+# Alerting follows the multi-window, multi-burn-rate approach from the
+# Google SRE Workbook (chapter 5): a long window proves the problem is
+# significant, a short window proves it is still happening (fast reset).
+
+groups:
+  - name: slo-recording
+    rules:
+      # 1 = good probe (success AND fast enough), 0 = bad
+      - record: sli:probe_good
+        expr: |
+          (probe_success{job="slo-probe"} == bool 1)
+          * (probe_duration_seconds{job="slo-probe"} < bool 0.050)
+
+      # Error ratio (share of bad probes) over several windows
+      - record: sli:error_ratio:5m
+        expr: 1 - avg_over_time(sli:probe_good[5m])
+      - record: sli:error_ratio:30m
+        expr: 1 - avg_over_time(sli:probe_good[30m])
+      - record: sli:error_ratio:1h
+        expr: 1 - avg_over_time(sli:probe_good[1h])
+      - record: sli:error_ratio:6h
+        expr: 1 - avg_over_time(sli:probe_good[6h])
+      - record: sli:error_ratio:30d
+        expr: 1 - avg_over_time(sli:probe_good[30d])
+
+      # Burn rate = error ratio / allowed error ratio (0.005)
+      - record: slo:burn_rate:1h
+        expr: sli:error_ratio:1h / 0.005
+      - record: slo:burn_rate:6h
+        expr: sli:error_ratio:6h / 0.005
+
+      # Remaining error budget over the 30-day window (1 = untouched, 0 = spent)
+      - record: slo:error_budget_remaining:30d
+        expr: 1 - (sli:error_ratio:30d / 0.005)
+
+  - name: slo-alerts
+    rules:
+      # Fast burn: 2% of the monthly budget in 1 hour -> page someone now
+      - alert: ConnectivitySLOFastBurn
+        expr: |
+          sli:error_ratio:1h > (14.4 * 0.005)
+          and
+          sli:error_ratio:5m > (14.4 * 0.005)
+        for: 1m
+        labels:
+          severity: page
+          slo: lisbon-erlangen-connectivity
+        annotations:
+          summary: "Lisbon -> Erlangen SLO burning fast ({{ $value | humanizePercentage }} bad probes)"
+          description: >-
+            Error budget is burning at more than 14.4x. At this rate the whole
+            30-day budget is gone in about 2 days.
+
+      # Slow burn: 5% of the monthly budget in 6 hours -> page, lower urgency
+      - alert: ConnectivitySLOSlowBurn
+        expr: |
+          sli:error_ratio:6h > (6 * 0.005)
+          and
+          sli:error_ratio:30m > (6 * 0.005)
+        for: 5m
+        labels:
+          severity: ticket
+          slo: lisbon-erlangen-connectivity
+        annotations:
+          summary: "Lisbon -> Erlangen SLO burning steadily ({{ $value | humanizePercentage }} bad probes)"
+          description: >-
+            Error budget is burning at more than 6x. Not urgent, but the
+            monthly budget will be gone in about 5 days.

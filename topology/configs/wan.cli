@@ -1,0 +1,23 @@
+# wan (core): e1-1 to site-a, e1-2 to site-b
+
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 description "to site-a e1-1"
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.1.2/30
+
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 description "to site-b e1-1"
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.0.2.1/30
+
+set / network-instance default type default
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+
+# The wan knows both site LANs
+set / network-instance default next-hop-groups group to-site-a nexthop 1 ip-address 10.0.1.1
+set / network-instance default next-hop-groups group to-site-b nexthop 1 ip-address 10.0.2.2
+set / network-instance default static-routes route 10.1.0.0/24 admin-state enable
+set / network-instance default static-routes route 10.1.0.0/24 next-hop-group to-site-a
+set / network-instance default static-routes route 10.2.0.0/24 admin-state enable
+set / network-instance default static-routes route 10.2.0.0/24 next-hop-group to-site-b

@@ -1,0 +1,23 @@
+# site-a (Lisbon): LAN on e1-2, uplink to wan on e1-1
+
+# Uplink to wan (10.0.1.0/30)
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 description "uplink to wan e1-1"
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.1.1/30
+
+# Local LAN (10.1.0.0/24), client-a lives here
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 description "LAN lisbon"
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.1.0.1/24
+
+# Routing table
+set / network-instance default type default
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+
+# To reach Erlangen LAN, go via wan
+set / network-instance default next-hop-groups group to-wan nexthop 1 ip-address 10.0.1.2
+set / network-instance default static-routes route 10.2.0.0/24 admin-state enable
+set / network-instance default static-routes route 10.2.0.0/24 next-hop-group to-wan

@@ -1,0 +1,19 @@
+# site-b (Erlangen): LAN on e1-2, uplink to wan on e1-1
+
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 description "uplink to wan e1-2"
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.2.2/30
+
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 description "LAN erlangen"
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 10.2.0.1/24
+
+set / network-instance default type default
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+
+set / network-instance default next-hop-groups group to-wan nexthop 1 ip-address 10.0.2.1
+set / network-instance default static-routes route 10.1.0.0/24 admin-state enable
+set / network-instance default static-routes route 10.1.0.0/24 next-hop-group to-wan
