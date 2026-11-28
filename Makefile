@@ -21,7 +21,13 @@ deploy:        ## Start the lab, wait for the network, then start SLO measuremen
 	@echo "Prometheus: http://localhost:9090"
 
 destroy:       ## Stop the lab and remove its files
-	$(CLAB) destroy -t $(TOPO) --cleanup
+	-$(CLAB) destroy -t $(TOPO) --cleanup
+	@# SR Linux routers can take longer to stop than Docker waits ("did not
+	@# receive an exit event"), leaving stopped containers that break the next
+	@# deploy. Remove anything still labelled with this lab.
+	@sleep 5; ids=$$(sudo docker ps -aq --filter label=containerlab=netobs); \
+	  if [ -n "$$ids" ]; then sudo docker rm -f $$ids >/dev/null && echo "Removed leftover router containers."; fi
+	@echo "Lab destroyed."
 
 inspect:       ## Show running nodes and their management IPs
 	$(CLAB) inspect -t $(TOPO)
