@@ -38,8 +38,15 @@ groups:
         expr: sli:error_ratio:6h / 0.005
 
       # Remaining error budget over the 30-day window (1 = untouched, 0 = spent)
+      #
+      # Measured in TIME, not as a ratio: budget = 0.5% of 30 days = 12960 s.
+      # Each bad evaluation (every 5 s) spends 5 s of budget.
+      # (A ratio over "30d" only works when the window is full of data. With
+      #  30 minutes of data, 80% bad looked like -15,800% of budget left.)
+      - record: sli:probe_bad
+        expr: 1 - sli:probe_good
       - record: slo:error_budget_remaining:30d
-        expr: 1 - (sli:error_ratio:30d / 0.005)
+        expr: 1 - (sum_over_time(sli:probe_bad[30d]) * 5) / (30 * 24 * 3600 * 0.005)
 
   - name: slo-alerts
     rules:

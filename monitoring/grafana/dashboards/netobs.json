@@ -96,7 +96,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Budget = 0.5% of probes may be bad over 30 days (~3.6 h). 100% = untouched, 0% or below = SLO breached.",
+      "description": "Budget = 0.5% of 30 days = 3.6 h of bad probes. Each bad probe spends 5 s. 100% = untouched, 0% = SLO breached.",
       "gridPos": {
         "x": 6,
         "y": 1,
@@ -288,7 +288,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Probe duration. The red area is above the 50 ms SLO threshold.",
+      "description": "Probe duration (log scale). The red area is above the 50 ms SLO threshold. Spikes to ~2 s are timeouts (lost probes).",
       "gridPos": {
         "x": 0,
         "y": 7,
@@ -320,8 +320,12 @@
           "unit": "s",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
+            "scaleDistribution": {
+              "type": "log",
+              "log": 10
+            },
             "thresholdsStyle": {
               "mode": "line+area"
             }
@@ -640,15 +644,26 @@
           },
           "mappings": [
             {
-              "type": "value",
+              "type": "range",
               "options": {
-                "0": {
-                  "text": "DOWN",
-                  "color": "red"
-                },
-                "1": {
+                "from": 0.5,
+                "to": 1.5,
+                "result": {
                   "text": "UP",
-                  "color": "green"
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": -0.5,
+                "to": 0.49,
+                "result": {
+                  "text": "DOWN",
+                  "color": "red",
+                  "index": 1
                 }
               }
             }

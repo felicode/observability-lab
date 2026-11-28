@@ -40,6 +40,10 @@ subscriptions:
       - /interface[name=ethernet-1/2]/oper-state
     mode: stream
     stream-mode: on-change
+    # On-change only sends when the value changes. A stable interface would go
+    # silent, and the Prometheus output drops metrics not updated for 60 s.
+    # The heartbeat makes the router re-send the current value every 30 s.
+    heartbeat-interval: 30s
 
 processors:
   # Shorter metric names: drop the vendor model prefix from each value name.
