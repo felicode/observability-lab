@@ -23,9 +23,14 @@ targets:
 subscriptions:
   # SAMPLE mode: the device sends the value every N seconds, changed or not.
   # Good for counters (bytes, packets, errors) that you want to graph as rates.
+  #
+  # Only the cabled ports: a wildcard (ethernet-1/*) returns all 58 ports per
+  # router, most of them unused. Collecting only what matters keeps telemetry
+  # cost and dashboard noise down (noise reduction at the source).
   interface-counters:
     paths:
-      - /interface[name=ethernet-1/*]/statistics
+      - /interface[name=ethernet-1/1]/statistics
+      - /interface[name=ethernet-1/2]/statistics
     mode: stream
     stream-mode: sample
     sample-interval: 10s
@@ -34,6 +39,7 @@ subscriptions:
   # Good for state (up/down): instant detection, no wasted updates.
   interface-state:
     paths:
-      - /interface[name=ethernet-1/*]/oper-state
+      - /interface[name=ethernet-1/1]/oper-state
+      - /interface[name=ethernet-1/2]/oper-state
     mode: stream
     stream-mode: on-change
