@@ -1,9 +1,13 @@
 # Network Observability Lab - topology
 #
-#   site-a  ──e1-1──e1-1──  wan  ──e1-2──e1-1──  site-b
+#  client-a ── site-a ──e1-1──e1-1── wan ──e1-2──e1-1── site-b ── server-b
+#  10.1.0.2   (Lisbon)      10.0.1.0/30      10.0.2.0/30    (Erlangen)  10.2.0.2
 #
-# Two "sites" connected through a "WAN" router. The path site-a -> wan -> site-b
-# gives us a real dependency chain: if the wan node breaks, both sites are impacted.
+#  client-a runs blackbox exporter and probes server-b through the WAN:
+#  that probe is the "user experience" signal (SLI).
+#
+#  gnmic, prometheus and grafana sit on the management network only
+#  (out-of-band, like real monitoring).
 #
 # Deploy:   sudo containerlab deploy -t topology/netobs.clab.yml
 # Destroy:  sudo containerlab destroy -t topology/netobs.clab.yml --cleanup
@@ -11,9 +15,6 @@
 name: netobs
 
 topology:
-  defaults:
-    kind: nokia_srlinux
-
   kinds:
     nokia_srlinux:
       # Pin a version so the lab is reproducible. Check available tags at
@@ -21,22 +22,83 @@ topology:
       image: ghcr.io/nokia/srlinux:24.10.1
 
   nodes:
+    # ---------- Network ----------
     site-a:
+      kind: nokia_srlinux
+      startup-config: configs/site-a.cli
       labels:
         role: site
         site: lisbon
         criticality: high      # business context, used later for alert priority
     wan:
+      kind: nokia_srlinux
+      startup-config: configs/wan.cli
       labels:
         role: wan
         site: core
         criticality: high
     site-b:
+      kind: nokia_srlinux
+      startup-config: configs/site-b.cli
       labels:
         role: site
         site: erlangen
         criticality: medium
 
+    # ---------- Hosts (user traffic) ----------
+    # Synthetic probe agent at the Lisbon site
+    client-a:
+      kind: linux
+      image: prom/blackbox-exporter:v0.27.0
+      cmd: --config.file=/config/blackbox.yml
+      binds:
+        - ../monitoring/blackbox/blackbox.yml:/config/blackbox.yml:ro
+      exec:
+        - ip addr add 10.1.0.2/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.1.0.1
+
+    # "Application server" at the Erlangen site, the probe target
+    server-b:
+      kind: linux
+      image: nicolaka/netshoot:v0.14
+      exec:
+        - ip addr add 10.2.0.2/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.2.0.1
+
+    # ---------- Monitoring stack (management network only) ----------
+    gnmic:
+      kind: linux
+      image: ghcr.io/openconfig/gnmic:0.50.0
+      cmd: --config /app/collector.yaml subscribe
+      binds:
+        - ../telemetry/gnmic/collector.yaml:/app/collector.yaml:ro
+
+    prometheus:
+      kind: linux
+      image: prom/prometheus:v3.5.0
+      # admin-api is lab-only: used by "make slo-reset" to drop boot-time probes
+      cmd: --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --web.enable-lifecycle --web.enable-admin-api
+      binds:
+        - ../monitoring/prometheus:/etc/prometheus:ro
+      ports:
+        - 9090:9090
+
+    grafana:
+      kind: linux
+      image: grafana/grafana:12.2.0
+      binds:
+        - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+        - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      env:
+        # Lab only: no login screen
+        GF_AUTH_ANONYMOUS_ENABLED: "true"
+        GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+        GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      ports:
+        - 3000:3000
+
   links:
     - endpoints: ["site-a:e1-1", "wan:e1-1"]
     - endpoints: ["wan:e1-2", "site-b:e1-1"]
+    - endpoints: ["client-a:eth1", "site-a:e1-2"]
+    - endpoints: ["server-b:eth1", "site-b:e1-2"]

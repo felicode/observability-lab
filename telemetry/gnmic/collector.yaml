@@ -1,0 +1,79 @@
+# gNMIc collector - Part 2
+#
+# Same subscriptions as gnmic.yaml, but runs as a container in the lab and
+# exposes everything as Prometheus metrics on :9273/metrics.
+#
+#   routers --gNMI push--> gnmic --/metrics--> Prometheus (scrape)
+
+username: admin
+password: NokiaSrl1!          # lab default only
+skip-verify: true
+encoding: json_ietf
+log: true
+
+# Business context travels with every metric (used for alert priority and
+# "who is impacted" questions).
+#
+# Inside the lab, routers are reachable by their short names: SR Linux nodes run
+# in a helper "netns" container, which registers "site-a" etc. in Docker DNS
+# (the long clab-netobs-* names only exist in the host's /etc/hosts).
+targets:
+  site-a:57400:
+    event-tags: {site: lisbon, role: site, criticality: high}
+  wan:57400:
+    event-tags: {site: core, role: wan, criticality: high}
+  site-b:57400:
+    event-tags: {site: erlangen, role: site, criticality: medium}
+
+subscriptions:
+  interface-counters:
+    paths:
+      - /interface[name=ethernet-1/1]/statistics
+      - /interface[name=ethernet-1/2]/statistics
+    mode: stream
+    stream-mode: sample
+    sample-interval: 10s
+
+  interface-state:
+    paths:
+      - /interface[name=ethernet-1/1]/oper-state
+      - /interface[name=ethernet-1/2]/oper-state
+    mode: stream
+    stream-mode: on-change
+    # On-change only sends when the value changes. A stable interface would go
+    # silent, and the Prometheus output drops metrics not updated for 60 s.
+    # The heartbeat makes the router re-send the current value every 30 s.
+    heartbeat-interval: 30s
+
+processors:
+  # Shorter metric names: drop the vendor model prefix from each value name.
+  #   gnmic_interface_counters_srl_nokia_interfaces_interface_statistics_in_octets
+  #   -> gnmic_interface_counters_in_octets
+  short-names:
+    event-strings:
+      value-names:
+        - ".*"
+      transforms:
+        - replace: {apply-on: "name", old: "^/srl_nokia-interfaces:interface/(statistics/)?", new: ""}
+
+  # Prometheus stores numbers only: map "up" -> 1, "down" -> 0
+  oper-state-to-number:
+    event-strings:
+      value-names:
+        - ".*oper-state$"
+      transforms:
+        - replace: {apply-on: "value", old: "up", new: "1"}
+        - replace: {apply-on: "value", old: "down", new: "0"}
+
+outputs:
+  prometheus:
+    type: prometheus
+    listen: :9273
+    path: /metrics
+    metric-prefix: gnmic
+    append-subscription-name: true
+    strings-as-labels: true
+    export-timestamps: true
+    event-processors:
+      - oper-state-to-number
+      - short-names

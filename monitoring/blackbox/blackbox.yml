@@ -1,0 +1,9 @@
+# Blackbox exporter - synthetic probes from the Lisbon site (client-a)
+# Prometheus calls /probe?module=icmp&target=10.2.0.2 every 5s; the exporter
+# pings server-b through the WAN and reports success + duration.
+modules:
+  icmp:
+    prober: icmp
+    timeout: 2s
+    icmp:
+      preferred_ip_protocol: ip4
