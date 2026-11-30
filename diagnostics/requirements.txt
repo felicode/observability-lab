@@ -1,0 +1,5 @@
+flask==3.1.2
+requests==2.32.5
+pygnmi==0.8.15
+prometheus-client==0.23.1
+pyyaml==6.0.3

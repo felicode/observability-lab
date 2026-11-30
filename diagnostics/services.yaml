@@ -1,0 +1,14 @@
+# Service catalog: which user-facing service runs between which routers.
+#
+# Only the endpoints are written here. The path in between is DISCOVERED
+# from the network (LLDP over gNMI), so it stays correct if the topology
+# changes. The key matches the "slo" label on the Prometheus alerts.
+
+routers: [site-a, wan, site-b]
+
+services:
+  lisbon-erlangen-connectivity:
+    description: Lisbon office to Erlangen application servers
+    source: {router: site-a, host: client-a, site: lisbon}
+    target: {router: site-b, host: server-b, site: erlangen}
+    criticality: high          # business context: drives incident priority

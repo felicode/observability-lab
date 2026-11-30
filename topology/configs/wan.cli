@@ -1,4 +1,6 @@
 # wan (core): e1-1 to site-a, e1-2 to site-b
+# NOTE: no apostrophes, even in comments: the SR Linux CLI reads them as an
+# opening quote and silently ignores everything after it.
 
 set / interface ethernet-1/1 admin-state enable
 set / interface ethernet-1/1 description "to site-a e1-1"
@@ -21,3 +23,8 @@ set / network-instance default static-routes route 10.1.0.0/24 admin-state enabl
 set / network-instance default static-routes route 10.1.0.0/24 next-hop-group to-site-a
 set / network-instance default static-routes route 10.2.0.0/24 admin-state enable
 set / network-instance default static-routes route 10.2.0.0/24 next-hop-group to-site-b
+
+# LLDP: the diagnostics service discovers the topology from it, so enable it
+# explicitly instead of relying on the defaults Containerlab adds after boot
+# (that step once failed silently on a router under memory pressure)
+set / system lldp admin-state enable

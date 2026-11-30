@@ -97,6 +97,30 @@ topology:
       ports:
         - 3000:3000
 
+    alertmanager:
+      kind: linux
+      image: prom/alertmanager:v0.28.1
+      cmd: --config.file=/etc/alertmanager/alertmanager.yml
+      binds:
+        - ../monitoring/alertmanager:/etc/alertmanager:ro
+      ports:
+        - 9093:9093
+
+    # Part 3: receives alerts, diagnoses the probable cause (Python/Flask).
+    # The code is bind-mounted, so edits only need a container restart.
+    diagnostics:
+      kind: linux
+      image: netobs-diagnostics:local      # built by "make build"
+      binds:
+        - ../diagnostics:/app:ro
+      env:
+        PROMETHEUS_URL: http://prometheus:9090
+        GRAFANA_URL: http://grafana:3000
+        GNMI_USERNAME: admin
+        GNMI_PASSWORD: NokiaSrl1!          # lab default only
+      ports:
+        - 5050:5000                        # 5000 is taken by AirPlay on macOS
+
   links:
     - endpoints: ["site-a:e1-1", "wan:e1-1"]
     - endpoints: ["wan:e1-2", "site-b:e1-1"]

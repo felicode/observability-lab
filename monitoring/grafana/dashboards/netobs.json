@@ -660,5 +660,26 @@
         "overrides": []
       }
     }
-  ]
+  ],
+  "annotations": {
+    "list": [
+      {
+        "name": "Incidents (diagnostics)",
+        "enable": true,
+        "iconColor": "red",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "incident"
+          ],
+          "matchAny": true,
+          "limit": 100
+        }
+      }
+    ]
+  }
 }
