@@ -9,16 +9,45 @@ CLAB  := sudo env CLAB_LABDIR_BASE=/var/lib/clab containerlab
 
 # Run on the Linux host. On macOS with OrbStack, prefix with: orb -m netobs
 
-.PHONY: deploy destroy inspect subscribe capabilities flap wait-ready slo-reset \
+
+.PHONY: build test diagnose deploy validate destroy inspect subscribe capabilities flap wait-ready slo-reset \
         degrade outage restore
 
 # ---------- Lab lifecycle ----------
 
-deploy:        ## Start the lab, wait for the network, then start SLO measurement
+build:         ## Build the diagnostics service image (dependencies only)
+	sudo docker build -q -t netobs-diagnostics:local diagnostics/
+
+test:          ## Unit tests for the diagnosis rules (no lab needed, only the image)
+	sudo docker run --rm -v $(CURDIR)/diagnostics:/app -w /app netobs-diagnostics:local python -m pytest -q tests/
+
+diagnose:      ## Run a diagnosis now, without waiting for an alert
+	@curl -s 127.0.0.1:5050/api/diagnose/lisbon-erlangen-connectivity | python3 -m json.tool
+
+deploy: build  ## Start the lab, wait for the network, then start SLO measurement
+	@# Containerlab is idempotent: on a running lab it reports "no changes" and
+	@# keeps the old routers, so startup-config changes are never tested.
+	@if [ -n "$$(sudo docker ps -q --filter label=containerlab=netobs)" ]; then \
+	  echo "The lab is already running. For a clean start: make destroy deploy"; exit 1; fi
 	$(CLAB) deploy -t $(TOPO)
-	@$(MAKE) --no-print-directory wait-ready slo-reset
+	@$(MAKE) --no-print-directory wait-ready slo-reset validate
 	@echo "Grafana:    http://localhost:3000"
 	@echo "Prometheus: http://localhost:9090"
+	@echo "Alerts:     http://localhost:9093"
+	@echo "Incidents:  http://localhost:5050"
+
+validate:      ## Check the lab is complete: router configs applied, topology learned
+	@# A router under memory pressure once booted with half its config and no
+	@# LLDP, silently. Check what the observability stack depends on.
+	@for r in site-a wan site-b; do \
+	  sudo docker exec clab-netobs-$$r sr_cli "info from state / system lldp admin-state" 2>/dev/null | grep -q enable \
+	    || { echo "FAIL: LLDP not running on $$r (incomplete config? try: make destroy deploy)"; exit 1; }; \
+	done
+	@echo "Waiting for the diagnostics service to learn the topology..."
+	@for i in $$(seq 1 30); do \
+	  curl -sf 127.0.0.1:5050/health | grep -q '"links_known":2' && echo "Validated: 3 routers with LLDP, 2 links known." && exit 0; \
+	  sleep 5; \
+	done; echo "FAIL: diagnostics did not learn the topology" && exit 1
 
 destroy:       ## Stop the lab and remove its files
 	-$(CLAB) destroy -t $(TOPO) --cleanup

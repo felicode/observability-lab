@@ -5,6 +5,11 @@ global:
 rule_files:
   - /etc/prometheus/rules/*.yml
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   # Device telemetry: gNMIc converts the gNMI stream into Prometheus metrics
   - job_name: gnmic
@@ -32,3 +37,33 @@ scrape_configs:
         target_label: instance
       - target_label: __address__
         replacement: clab-netobs-client-a:9115
+
+  # Hop-by-hop probes along the same path (localisation, not SLO):
+  # the first hop where latency jumps or loss appears points at the segment.
+  # Each target is the far-end interface of a link, seen from client-a.
+  - job_name: path-probe
+    scrape_interval: 5s
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets: ["10.1.0.1"]
+        labels: {hop: "1", node: site-a}
+      - targets: ["10.0.1.2"]
+        labels: {hop: "2", node: wan}
+      - targets: ["10.0.2.2"]
+        labels: {hop: "3", node: site-b}
+      - targets: ["10.2.0.2"]
+        labels: {hop: "4", node: server-b}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: clab-netobs-client-a:9115
+
+  # The diagnostics service's own metrics (feedback loop: how fast and how often)
+  - job_name: diagnostics
+    static_configs:
+      - targets: ["diagnostics:5000"]

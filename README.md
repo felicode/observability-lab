@@ -5,7 +5,7 @@ A hands-on lab that makes the health of a small WAN visible from the **user expe
 ```
                     synthetic probe (SLI): ping every 5 s, must answer in < 50 ms
             ┌───────────────────────────────────────────────────────────────────┐
-            │                                                                   ▼
+            │      + hop-by-hop probes to every router on the path              ▼
        client-a ──── site-a ──────── wan ──────── site-b ──── server-b
        Lisbon LAN    (Nokia SR Linux routers, static routing)    Erlangen LAN
                          │            │             │
@@ -13,8 +13,14 @@ A hands-on lab that makes the health of a small WAN visible from the **user expe
                                                                    ▼
    blackbox exporter ──▶ Prometheus ◀── gNMIc collector
                             │   SLO recording rules + burn-rate alerts
-                            ▼
-                         Grafana  (SLO scorecard, golden signals, device state)
+                  ┌─────────┴──────────┐
+                  ▼                    ▼
+               Grafana           Alertmanager (grouping, inhibition)
+   (SLO scorecard, golden signals,     │ webhook
+    device state, incident regions)    ▼
+                  ▲              diagnostics service (Python/Flask)
+                  └── annotation ─  LLDP topology + gNMI state + hop probes
+                                    → probable cause, priority, next steps
 ```
 
 ## Why
@@ -29,7 +35,7 @@ Traditional network monitoring polls devices with SNMP every few minutes and ale
 
 - [x] **Part 1: Telemetry.** 3-node SR Linux lab in Containerlab, live interface telemetry with gNMIc
 - [x] **Part 2: SLO.** Prometheus + Grafana, synthetic probes as the SLI, burn-rate alerts, failure injection
-- [ ] **Part 3: Diagnostics.** Alertmanager webhook (Flask) that correlates the alert with device state, topology and logs
+- [x] **Part 3: Diagnostics.** Alertmanager webhook (Flask) that correlates the alert with LLDP topology, gNMI device state and hop-by-hop probes
 - [ ] Extras: sFlow, SNMP vs gNMI comparison, OpenTelemetry Collector, BGP, alert suppression, alert on missing probe data, postmortem
 
 ## Quick start

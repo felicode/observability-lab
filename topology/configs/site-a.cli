@@ -1,4 +1,6 @@
 # site-a (Lisbon): LAN on e1-2, uplink to wan on e1-1
+# NOTE: no apostrophes, even in comments: the SR Linux CLI reads them as an
+# opening quote and silently ignores everything after it.
 
 # Uplink to wan (10.0.1.0/30)
 set / interface ethernet-1/1 admin-state enable
@@ -21,3 +23,13 @@ set / network-instance default interface ethernet-1/2.0
 set / network-instance default next-hop-groups group to-wan nexthop 1 ip-address 10.0.1.2
 set / network-instance default static-routes route 10.2.0.0/24 admin-state enable
 set / network-instance default static-routes route 10.2.0.0/24 next-hop-group to-wan
+
+# Also reach the wan <-> site-b link subnet (found by the hop-by-hop probes:
+# without it, the WAN interface of site-b was unreachable from Lisbon)
+set / network-instance default static-routes route 10.0.2.0/30 admin-state enable
+set / network-instance default static-routes route 10.0.2.0/30 next-hop-group to-wan
+
+# LLDP: the diagnostics service discovers the topology from it, so enable it
+# explicitly instead of relying on the defaults Containerlab adds after boot
+# (that step once failed silently on a router under memory pressure)
+set / system lldp admin-state enable

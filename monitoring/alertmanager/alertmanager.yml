@@ -1,0 +1,24 @@
+# Alertmanager: decides who hears about an alert, and how often.
+#
+#   Prometheus (detects) -> Alertmanager (groups, dedups, inhibits) -> diagnostics webhook
+
+route:
+  receiver: diagnostics
+  # One notification per SLO, not one per alert: FastBurn + SlowBurn for the
+  # same SLO arrive together as a single group.
+  group_by: [slo]
+  group_wait: 10s        # wait a little so related alerts arrive together
+  group_interval: 1m     # how often to send updates for an existing group
+  repeat_interval: 1h    # re-notify if still firing
+
+receivers:
+  - name: diagnostics
+    webhook_configs:
+      - url: http://diagnostics:5000/alerts
+        send_resolved: true    # so the service can measure time to recovery
+
+inhibit_rules:
+  # Same problem, two alerts: while the fast burn pages, the slow burn is noise.
+  - source_matchers: [alertname = "ConnectivitySLOFastBurn"]
+    target_matchers: [alertname = "ConnectivitySLOSlowBurn"]
+    equal: [slo]
