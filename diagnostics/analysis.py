@@ -113,7 +113,7 @@ class HopProbe:
 
 @dataclass
 class Verdict:
-    kind: str                  # link_down / admin_down / link_errors / grey_failure / beyond_network / inconclusive
+    kind: str                  # admin_down / link_down / link_errors / grey_failure / node_unreachable / healthy_now / beyond_network / inconclusive
     summary: str
     confidence: str            # high / medium / low
     segment: str | None = None
@@ -272,14 +272,14 @@ def assess(path: list[Link] | None, interfaces: dict[tuple[str, str], InterfaceS
             next_steps=["Check the LAN switch / host network interface"],
             remediation={"action": "none", "automatic": False, "reason": "outside routed path"})
 
-    # Rule 3: nothing wrong now, and users are fine now: it already recovered.
+    # Rule 3: nothing wrong now, and users are fine now (healthy, or already recovered).
     # Burn-rate alerts look back over a window (30 min for the slow burn), so
     # they keep firing for a while after the fault is gone.
     if recent_error_ratio is not None and recent_error_ratio < RECOVERED_ERROR_RATIO:
         evidence.append(f"Recent SLO probes: {recent_error_ratio:.1%} bad in the last 5 min")
         return Verdict(
-            "recovered", "No fault right now: the path is healthy and recent probes are good. "
-                         "The alert is still counting errors from earlier in its window",
+            "healthy_now", "No fault right now: the path is healthy and recent probes are good. "
+                           "If an alert is still firing, it is counting errors from earlier in its window",
             "medium", None, evidence,
             next_steps=["Check the incident history and dashboard for what happened earlier",
                         "The alert clears by itself as its window rolls over"],

@@ -25,6 +25,10 @@ diagnose:      ## Run a diagnosis now, without waiting for an alert
 	@curl -s 127.0.0.1:5050/api/diagnose/lisbon-erlangen-connectivity | python3 -m json.tool
 
 deploy: build  ## Start the lab, wait for the network, then start SLO measurement
+	@# Containerlab is idempotent: on a running lab it reports "no changes" and
+	@# keeps the old routers, so startup-config changes are never tested.
+	@if [ -n "$$(sudo docker ps -q --filter label=containerlab=netobs)" ]; then \
+	  echo "The lab is already running. For a clean start: make destroy deploy"; exit 1; fi
 	$(CLAB) deploy -t $(TOPO)
 	@$(MAKE) --no-print-directory wait-ready slo-reset validate
 	@echo "Grafana:    http://localhost:3000"

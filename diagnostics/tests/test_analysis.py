@@ -107,7 +107,7 @@ def test_clean_network_points_beyond_it():
 def test_alert_still_firing_after_recovery():
     # The slow-burn alert looks back 30 min: it fires after the fault is gone
     v = assess(topology().path("site-a", "site-b"), healthy_interfaces(), hops(), recent_error_ratio=0.0)
-    assert v.kind == "recovered"
+    assert v.kind == "healthy_now"
 
 
 def test_silent_intermediate_hop_is_not_a_fault():
