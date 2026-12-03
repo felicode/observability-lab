@@ -26,3 +26,45 @@ jobs:
           -e PYTHONDONTWRITEBYTECODE=1
           netobs-diagnostics:ci
           python -m pytest -v -p no:cacheprovider tests/
+
+  configs:
+    name: Monitoring configs
+    runs-on: ubuntu-latest
+    # Same image versions and mount paths as topology/netobs.clab.yml, so CI
+    # checks the configs with the exact tools the lab loads them with.
+    env:
+      PROMETHEUS_IMAGE: prom/prometheus:v3.5.0
+      ALERTMANAGER_IMAGE: prom/alertmanager:v0.28.1
+      BLACKBOX_IMAGE: prom/blackbox-exporter:v0.27.0
+    steps:
+      - uses: actions/checkout@v4
+
+      # Also checks every rule file that prometheus.yml loads (rules/*.yml).
+      - name: Prometheus config and SLO rules
+        run: >
+          docker run --rm --entrypoint promtool
+          -v "$PWD/monitoring/prometheus:/etc/prometheus:ro"
+          "$PROMETHEUS_IMAGE"
+          check config /etc/prometheus/prometheus.yml
+
+      - name: Alertmanager config
+        run: >
+          docker run --rm --entrypoint amtool
+          -v "$PWD/monitoring/alertmanager:/etc/alertmanager:ro"
+          "$ALERTMANAGER_IMAGE"
+          check-config /etc/alertmanager/alertmanager.yml
+
+      - name: Blackbox exporter config
+        run: >
+          docker run --rm
+          -v "$PWD/monitoring/blackbox/blackbox.yml:/config/blackbox.yml:ro"
+          "$BLACKBOX_IMAGE"
+          --config.file=/config/blackbox.yml --config.check
+
+      # netobs.json is generated: fail if someone edited build_dashboard.py
+      # but forgot to regenerate it (or edited the JSON by hand).
+      - name: Grafana dashboard is up to date
+        run: |
+          python3 monitoring/grafana/build_dashboard.py /tmp/netobs.json
+          diff -u monitoring/grafana/dashboards/netobs.json /tmp/netobs.json \
+            || { echo "::error::netobs.json is out of date. Run: python3 monitoring/grafana/build_dashboard.py monitoring/grafana/dashboards/netobs.json"; exit 1; }
