@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # lets you run it manually from the Actions tab
+
+jobs:
+  diagnostics:
+    name: Diagnostics service
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same image as `make build`: Python 3.13 + requirements.txt + pytest.
+      - name: Build image
+        run: docker build -t netobs-diagnostics:ci diagnostics/
+
+      # Same as `make test`: the code is mounted into the image, as in the lab.
+      - name: Unit tests
+        run: >
+          docker run --rm
+          -v "$PWD/diagnostics:/app" -w /app
+          -e PYTHONDONTWRITEBYTECODE=1
+          netobs-diagnostics:ci
+          python -m pytest -v -p no:cacheprovider tests/
